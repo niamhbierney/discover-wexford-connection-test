@@ -3,104 +3,100 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Discover Wexford – Backend Connection Test</title>
+  <title>Discover Wexford — Sheet Connection Test</title>
   <style>
-    :root { color-scheme: light; }
-    body {
-      max-width: 760px;
-      margin: 3rem auto;
-      padding: 0 1rem;
-      color: #17212b;
-      font: 16px/1.5 system-ui, sans-serif;
-    }
-    button {
-      padding: .7rem 1rem;
-      border: 0;
-      border-radius: .35rem;
-      background: #135c4a;
-      color: white;
-      font: inherit;
-      cursor: pointer;
-    }
+    body { max-width: 820px; margin: 3rem auto; padding: 0 1rem; color: #17212b; font: 16px/1.5 system-ui, sans-serif; }
+    button { padding: .7rem 1rem; margin: .4rem .5rem .5rem 0; border: 0; border-radius: .35rem; background: #135c4a; color: #fff; font: inherit; cursor: pointer; }
     button:disabled { opacity: .65; cursor: wait; }
-    #loading { margin: 1rem 0; color: #425466; }
-    #result {
-      min-height: 4rem;
-      padding: 1rem;
-      border: 1px solid #ccd5dc;
-      border-radius: .35rem;
-      background: #f2f5f7;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
+    #loading { color: #425466; }
+    pre { min-height: 4rem; white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: #f2f5f7; border: 1px solid #ccd5dc; border-radius: .35rem; }
     .note { color: #425466; }
   </style>
 </head>
 <body>
-  <h1>Discover Wexford – Backend Connection Test</h1>
-  <p>This page makes a read-only request to a Google Apps Script health endpoint.</p>
-
-  <button id="testButton" type="button">Test backend connection</button>
-  <p id="loading" role="status" aria-live="polite" hidden>Connecting to the backend…</p>
-  <h2>Response</h2>
+  <h1>Discover Wexford – Google Sheet Connection Test</h1>
+  <p>This page tests the existing read-only backend health action and a separate read-only Google Sheet action.</p>
+  <button id="healthButton" type="button">Test backend connection</button>
+  <button id="sheetButton" type="button">Test Google Sheet</button>
+  <p id="loading" role="status" aria-live="polite" hidden>Request running…</p>
+  <h2>Result</h2>
   <pre id="result" aria-live="polite">Not tested yet.</pre>
-  <p class="note">A browser error can be caused by CORS, deployment access, an incorrect URL, or a network problem. Check the Apps Script endpoint directly before deciding which applies.</p>
+  <p class="note">The Sheet test returns only an explicit allowlist of attraction summary fields. It does not expose notes, decision controls or rehearsal overrides.</p>
 
   <script>
-    // Replace this placeholder with your deployed Apps Script web app URL ending in /exec.
-    const APPS_SCRIPT_EXEC_URL = "PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE";
+    // Replace with the deployed Apps Script web app URL ending in /exec.
+    const APPS_SCRIPT_EXEC_URL = "https://script.google.com/macros/s/AKfycbyC9cHMukACwU5NRQDXHi8-xAx-Ri8LCkUq2vZasDidUaGov8TTlNNnv3yVeZrpJu7D5g/exec";
 
-    const button = document.getElementById("testButton");
-    const loading = document.getElementById("loading");
     const result = document.getElementById("result");
+    const loading = document.getElementById("loading");
+    const buttons = [
+      document.getElementById("healthButton"),
+      document.getElementById("sheetButton")
+    ];
 
-    button.addEventListener("click", async () => {
+    function makeEndpoint(action) {
       if (APPS_SCRIPT_EXEC_URL === "PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE") {
-        result.textContent = "The endpoint URL has not been inserted yet. Replace PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE in this file with your deployed Apps Script /exec URL.";
-        return;
+        throw new Error("Insert your deployed Apps Script /exec URL in APPS_SCRIPT_EXEC_URL first.");
       }
+      let url;
+      try { url = new URL(APPS_SCRIPT_EXEC_URL); }
+      catch (_) { throw new Error("The Apps Script URL is invalid. Copy the full deployed /exec URL."); }
+      if (url.protocol !== "https:" || !url.pathname.endsWith("/exec")) {
+        throw new Error("Use the deployed HTTPS web app URL ending in /exec, not an editor or /dev URL.");
+      }
+      url.searchParams.set("action", action);
+      return url.toString();
+    }
 
-      button.disabled = true;
+    async function runAction(action) {
+      buttons.forEach(function (button) { button.disabled = true; });
       loading.hidden = false;
+      loading.textContent = action === "attractions"
+        ? "Reading attraction rows from the configured Google Sheet…"
+        : "Checking the Apps Script backend…";
       result.textContent = "Request in progress…";
 
       try {
-        const url = new URL(APPS_SCRIPT_EXEC_URL);
-        if (url.protocol !== "https:" || !url.pathname.endsWith("/exec")) {
-          throw new Error("The endpoint must be the HTTPS deployment URL ending in /exec.");
-        }
-        url.searchParams.set("action", "health");
-
-        const response = await fetch(url.toString(), {
+        const response = await fetch(makeEndpoint(action), {
           method: "GET",
           redirect: "follow"
         });
+        const bodyText = await response.text();
+
+        let data;
+        try { data = JSON.parse(bodyText); }
+        catch (_) {
+          throw new Error("HTTP " + response.status + " was returned, but the body was not JSON. It may be a sign-in, permission or deployment error.");
+        }
 
         if (!response.ok) {
-          throw new Error("The endpoint returned HTTP " + response.status + " " + response.statusText + ".");
+          throw new Error("HTTP " + response.status + " " + response.statusText + ". Response: " + JSON.stringify(data));
         }
 
-        const data = await response.json();
-        if (!data || typeof data !== "object") {
-          throw new Error("The endpoint response was not a JSON object.");
-        }
+        const headline = action === "attractions"
+          ? "Sheet action response — status: " + (data.status || "missing") +
+            "; records: " + (typeof data.recordCount === "number" ? data.recordCount : "not provided") +
+            "; timestamp: " + (data.timestamp || "not provided")
+          : "Health action response — status: " + (data.status || "missing") +
+            "; timestamp: " + (data.timestamp || "not provided");
 
-        const status = data.status ?? data.message ?? "(status field missing)";
-        const timestamp = data.timestamp ?? "(timestamp field missing)";
-        result.textContent =
-          "Connection request completed.\n\n" +
-          "Status: " + status + "\n" +
-          "Timestamp: " + timestamp + "\n\n" +
-          "Full JSON response:\n" + JSON.stringify(data, null, 2);
+        result.textContent = headline + "\n\nFull JSON response:\n" + JSON.stringify(data, null, 2);
       } catch (error) {
         const detail = error && error.message ? error.message : String(error);
         result.textContent =
-          "Backend request failed.\n\n" + detail +
-          "\n\nThis message does not identify the cause by itself. Verify the /exec URL and anonymous deployment access. If the endpoint opens directly but this GitHub Pages request fails, inspect the browser console for a CORS or redirect restriction.";
+          "Request failed.\n\n" + detail +
+          "\n\nCheck the /exec URL, anonymous web app access, and Apps Script deployment version. If the endpoint works directly but fails from GitHub Pages, inspect the browser console for a CORS or redirect error. For the Sheet action, also verify the configured Sheet ID, tab name, owner access, and that Code.gs was redeployed after configuration.";
       } finally {
         loading.hidden = true;
-        button.disabled = false;
+        buttons.forEach(function (button) { button.disabled = false; });
       }
+    }
+
+    document.getElementById("healthButton").addEventListener("click", function () {
+      runAction("health");
+    });
+    document.getElementById("sheetButton").addEventListener("click", function () {
+      runAction("attractions");
     });
   </script>
 </body>
