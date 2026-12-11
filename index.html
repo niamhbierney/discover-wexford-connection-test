@@ -3,109 +3,105 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Discover Wexford — Backend Connection Test</title>
+  <title>Discover Wexford – Backend Connection Test</title>
   <style>
-    :root { color-scheme: light; --navy:#102a43; --blue:#2476a8; --pale:#eef6fa; --ink:#243b53; }
-    * { box-sizing:border-box; }
-    body { margin:0; font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif; color:var(--ink); background:#f5f8fa; }
-    header { background:var(--navy); color:white; padding:34px 20px; }
-    header .inner, main { max-width:900px; margin:auto; }
-    .eyebrow { text-transform:uppercase; letter-spacing:.12em; font-size:.75rem; opacity:.8; }
-    h1 { margin:.25rem 0; font-size:clamp(2rem,5vw,3rem); }
-    header p { margin:.25rem 0 0; opacity:.9; }
-    main { padding:28px 20px 60px; }
-    .panel { background:white; border:1px solid #d9e2ec; border-radius:14px; padding:22px; margin:0 0 18px; box-shadow:0 4px 18px #102a4310; }
-    label { display:block; font-weight:650; margin-bottom:8px; }
-    input { width:100%; padding:13px 14px; border:1px solid #9fb3c8; border-radius:8px; font:inherit; }
-    button { border:0; border-radius:8px; padding:12px 18px; margin:12px 8px 0 0; font:inherit; font-weight:650; cursor:pointer; background:var(--blue); color:white; }
-    button.secondary { background:#e6f0f5; color:var(--navy); }
-    button:disabled { opacity:.55; cursor:wait; }
-    .status { padding:14px; border-radius:8px; background:var(--pale); white-space:pre-wrap; overflow-wrap:anywhere; margin-top:16px; }
-    .small { color:#526579; font-size:.9rem; }
-    code { overflow-wrap:anywhere; }
+    :root { color-scheme: light; }
+    body {
+      max-width: 760px;
+      margin: 3rem auto;
+      padding: 0 1rem;
+      color: #17212b;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+    button {
+      padding: .7rem 1rem;
+      border: 0;
+      border-radius: .35rem;
+      background: #135c4a;
+      color: white;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .65; cursor: wait; }
+    #loading { margin: 1rem 0; color: #425466; }
+    #result {
+      min-height: 4rem;
+      padding: 1rem;
+      border: 1px solid #ccd5dc;
+      border-radius: .35rem;
+      background: #f2f5f7;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .note { color: #425466; }
   </style>
 </head>
 <body>
-<header><div class="inner">
-  <div class="eyebrow">Discover Wexford · technical proof of concept</div>
-  <h1>Backend connection test</h1>
-  <p>Checking whether a public GitHub Pages site can reach the Google Apps Script web app.</p>
-</div></header>
-<main>
-  <section class="panel">
-    <h2>1. Add the Apps Script web app URL</h2>
-    <p class="small">Paste the deployed URL ending in <code>/exec</code>. Do not paste the Apps Script editor URL or a temporary test URL.</p>
-    <label for="endpoint">Google Apps Script /exec URL</label>
-    <input id="endpoint" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="url">
-    <button id="test">Test connection</button>
-    <button id="jsonp" class="secondary">Test JSONP separately</button>
-    <div id="status" class="status" role="status" aria-live="polite">Ready. Enter the deployed /exec URL and run the test.</div>
-  </section>
-  <section class="panel">
-    <h2>2. What a successful test means</h2>
-    <p>A successful result should show <code>ok: true</code>, <code>status: "ok"</code> and a timestamp. This only proves the browser-to-backend connection. It does not yet connect the project Google Sheet or weather service.</p>
-    <p class="small">This test page does not store the URL on a server. It is only kept in this browser page while it is open.</p>
-  </section>
-</main>
-<script>
-const endpoint = document.getElementById('endpoint');
-const statusBox = document.getElementById('status');
-const buttons = [document.getElementById('test'), document.getElementById('jsonp')];
-function show(message) { statusBox.textContent = message; }
-function getUrl() {
-  const value = endpoint.value.trim();
-  if (!value) throw new Error('Please paste the deployed Apps Script /exec URL first.');
-  const url = new URL(value);
-  if (url.protocol !== 'https:' || !url.pathname.includes('/macros/s/') || !url.pathname.endsWith('/exec')) {
-    throw new Error('That does not look like a Google Apps Script /exec deployment URL.');
-  }
-  return url;
-}
-async function normalTest() {
-  let url;
-  try { url = getUrl(); } catch (e) { show(e.message); return; }
-  buttons.forEach(b => b.disabled = true);
-  show('Testing normal JSON fetch…');
-  try {
-    url.searchParams.set('action', 'health');
-    const response = await fetch(url.toString(), { method:'GET', redirect:'follow', cache:'no-store' });
-    const text = await response.text();
-    let data;
-    try { data = JSON.parse(text); } catch { throw new Error('The response was not JSON. HTTP ' + response.status + '. First response text: ' + text.slice(0,500)); }
-    if (!response.ok || data.ok !== true || data.status !== 'ok') throw new Error('The endpoint responded, but health check did not pass: ' + JSON.stringify(data));
-    show('SUCCESS — normal JSON fetch works.\nHTTP: ' + response.status + '\nResponse:\n' + JSON.stringify(data, null, 2));
-  } catch (e) {
-    show('NORMAL FETCH FAILED.\n' + e.name + ': ' + e.message + '\n\nThis may be a redirect or cross-origin restriction. Run the separate JSONP test and compare.');
-  } finally { buttons.forEach(b => b.disabled = false); }
-}
-function jsonpTest() {
-  let url;
-  try { url = getUrl(); } catch (e) { show(e.message); return; }
-  buttons.forEach(b => b.disabled = true);
-  show('Testing JSONP…');
-  const callback = 'dwCallback_' + Date.now();
-  let finished = false;
-  const script = document.createElement('script');
-  const timer = setTimeout(() => finish(new Error('Timed out waiting for JSONP response (15 seconds).')), 15000);
-  function finish(error, data) {
-    if (finished) return;
-    finished = true; clearTimeout(timer); script.remove(); delete window[callback];
-    buttons.forEach(b => b.disabled = false);
-    if (error) show('JSONP TEST FAILED.\n' + error.message);
-    else show('SUCCESS — JSONP works from GitHub Pages.\nResponse:\n' + JSON.stringify(data, null, 2));
-  }
-  window[callback] = data => {
-    if (!data || data.ok !== true || data.status !== 'ok') finish(new Error('JSONP returned an unexpected payload: ' + JSON.stringify(data)));
-    else finish(null, data);
-  };
-  url.searchParams.set('action', 'health');
-  url.searchParams.set('callback', callback);
-  script.onerror = () => finish(new Error('The browser could not load the JSONP script.'));
-  script.src = url.toString();
-  document.head.appendChild(script);
-}
-document.getElementById('test').addEventListener('click', normalTest);
-document.getElementById('jsonp').addEventListener('click', jsonpTest);
-</script>
+  <h1>Discover Wexford – Backend Connection Test</h1>
+  <p>This page makes a read-only request to a Google Apps Script health endpoint.</p>
+
+  <button id="testButton" type="button">Test backend connection</button>
+  <p id="loading" role="status" aria-live="polite" hidden>Connecting to the backend…</p>
+  <h2>Response</h2>
+  <pre id="result" aria-live="polite">Not tested yet.</pre>
+  <p class="note">A browser error can be caused by CORS, deployment access, an incorrect URL, or a network problem. Check the Apps Script endpoint directly before deciding which applies.</p>
+
+  <script>
+    // Replace this placeholder with your deployed Apps Script web app URL ending in /exec.
+    const APPS_SCRIPT_EXEC_URL = "PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE";
+
+    const button = document.getElementById("testButton");
+    const loading = document.getElementById("loading");
+    const result = document.getElementById("result");
+
+    button.addEventListener("click", async () => {
+      if (APPS_SCRIPT_EXEC_URL === "PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE") {
+        result.textContent = "The endpoint URL has not been inserted yet. Replace PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE in this file with your deployed Apps Script /exec URL.";
+        return;
+      }
+
+      button.disabled = true;
+      loading.hidden = false;
+      result.textContent = "Request in progress…";
+
+      try {
+        const url = new URL(APPS_SCRIPT_EXEC_URL);
+        if (url.protocol !== "https:" || !url.pathname.endsWith("/exec")) {
+          throw new Error("The endpoint must be the HTTPS deployment URL ending in /exec.");
+        }
+        url.searchParams.set("action", "health");
+
+        const response = await fetch(url.toString(), {
+          method: "GET",
+          redirect: "follow"
+        });
+
+        if (!response.ok) {
+          throw new Error("The endpoint returned HTTP " + response.status + " " + response.statusText + ".");
+        }
+
+        const data = await response.json();
+        if (!data || typeof data !== "object") {
+          throw new Error("The endpoint response was not a JSON object.");
+        }
+
+        const status = data.status ?? data.message ?? "(status field missing)";
+        const timestamp = data.timestamp ?? "(timestamp field missing)";
+        result.textContent =
+          "Connection request completed.\n\n" +
+          "Status: " + status + "\n" +
+          "Timestamp: " + timestamp + "\n\n" +
+          "Full JSON response:\n" + JSON.stringify(data, null, 2);
+      } catch (error) {
+        const detail = error && error.message ? error.message : String(error);
+        result.textContent =
+          "Backend request failed.\n\n" + detail +
+          "\n\nThis message does not identify the cause by itself. Verify the /exec URL and anonymous deployment access. If the endpoint opens directly but this GitHub Pages request fails, inspect the browser console for a CORS or redirect restriction.";
+      } finally {
+        loading.hidden = true;
+        button.disabled = false;
+      }
+    });
+  </script>
 </body>
 </html>
